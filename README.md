@@ -49,4 +49,10 @@ Dify 用户可直装市场插件 [`rookietvtao/dingtalk-direct`](https://marketp
 
 凭据只进环境变量/`.env`，绝不入库（`.gitignore` 已排除，示例文件全占位）。脚本不输出、不落盘 token 与 AppSecret。
 
+**给 AI 智能体用时的凭据隔离**（详见 SKILL.md"凭据与隔离"）：
+
+- 日常：写入 `~/.dingtalk/env`，脚本自动加载——密钥永不出现在对话里，配置一次长期有效；
+- 强隔离：`python scripts/serve.py` 启动本地凭据网关（仅 127.0.0.1），智能体只能 HTTP 调用
+  `POST /send` 发消息，**任何途径取不到密钥本体**——适合把能力开放给不受信任的智能体环境。
+
 MIT License。

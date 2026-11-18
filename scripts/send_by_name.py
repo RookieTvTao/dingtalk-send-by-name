@@ -33,6 +33,22 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
 
+def _load_creds_file():
+    """Auto-load ~/.dingtalk/env (KEY=VALUE lines) for vars not already in the
+    environment, so credentials persist without touching shell profiles and never
+    need to be pasted into conversations. Process env always wins."""
+    path = os.path.expanduser("~/.dingtalk/env")
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    os.environ.setdefault(k.strip(), v.strip())
+    except OSError:
+        pass
+
+
 def _post(url, payload, headers=None):
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=body, method="POST")
@@ -122,6 +138,7 @@ def check_result(token, agent_id, task_id):
 
 
 def main():
+    _load_creds_file()
     ap = argparse.ArgumentParser(description="按姓名发钉钉消息（企业应用 API）")
     ap.add_argument("--name", help="接收人姓名/拼音/英文名（服务端搜索）")
     ap.add_argument("--user", help="直接指定 userid（跳过搜索，用于消歧重试）")
