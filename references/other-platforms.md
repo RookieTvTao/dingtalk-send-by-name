@@ -42,10 +42,13 @@ markdown：`"msg":{"msgtype":"markdown","markdown":{"title":"标题","text":"# m
 ```
 POST https://oapi.dingtalk.com/topapi/message/corpconversation/getsendresult?access_token=<token>
 {"agent_id":123,"task_id":3445...}
+→ {"errcode":0,"send_result":{"invalid_user_id_list":[],"failed_user_id_list":[],"forbidden_list":[],"read_user_id_list":[...],"unread_user_id_list":[...]}}
 ```
 
-`invalid_user_id_list` 点名未送达账号。**注意：超限/同内容重复时第 3 步仍返回成功，只有
-本接口揭示真相**（同人同内容一天只送达一条；每人每天 500 条/应用）。
+逐人状态在响应**顶层**的 `send_result`（不在 `result` 里），发送后立刻可查；进度百分比是另一个接口
+`getsendprogress`，同样在顶层 `progress`，会滞后几秒。`invalid_user_id_list` 点名未送达账号。
+**注意：超限/同内容重复时第 3 步仍返回成功，只有本接口揭示真相**（同人同内容一天只送达一条；
+每人每天 500 条/应用）。结果只保留一段时间，隔久了再查返回 `errcode 40035`。
 
 ## 平台要点
 

@@ -3,10 +3,6 @@ name: dingtalk-send-by-name
 description: 按姓名直接发钉钉消息（企业应用 API）：姓名/拼音服务端搜索 userid → 工作通知或机器人单聊 → 可查真实送达。零第三方依赖，也可在 Dify/n8n/Coze 等任意平台复用同一配方。
 metadata:
   category: messaging
-  requires:
-    env:
-      - DINGTALK_APP_KEY
-      - DINGTALK_APP_SECRET
 ---
 
 # 按姓名发钉钉消息（企业应用 API）
@@ -15,47 +11,9 @@ metadata:
 让"姓名→userid→发消息"一次成型，**不遍历部门、不受组织规模影响**。本 skill 把这条链路封装成
 单个脚本 + 任意平台可复用的 HTTP 配方。
 
-## 凭据与隔离（重要：密钥永不出现在对话里）
+## 怎么运行
 
-**铁律：凭据缺失时，引导用户自己执行下面的配置命令或编辑文件；禁止让用户把 AppKey/AppSecret
-粘贴到对话中。** 模型只需调用脚本，不需要（也不应该）知道密钥值。
-
-三级方案按隔离强度递增：
-
-1. **凭据文件（推荐日常用）**：写入 `~/.dingtalk/env`（KEY=VALUE 行，格式同 `.env.example`）。
-   脚本启动时自动加载（进程环境变量优先）。配置一次永久生效，任何会话/智能体无需再提供。
-2. **系统环境变量**：`setx DINGTALK_APP_KEY xxx` 等（Windows，重开终端生效）；或写入 shell profile。
-   效果同上，适合整机统一管理。
-3. **本地凭据网关（真隔离，适合把能力开放给不受信任的智能体）**：
-   `python scripts/serve.py`（仅监听 127.0.0.1，默认 8931）。密钥锁在网关进程内，
-   模型只能 HTTP 调用发送、**任何途径都取不到密钥本体**：
-   ```bash
-   curl -s http://127.0.0.1:8931/send -H "Content-Type: application/json; charset=utf-8" \
-        -d '{"name":"张三","content":"内容"}'      # 支持 user/markdown/title/robot/check 同 CLI
-   # 响应：200 成功（userids/task_id）；409 多候选（带 candidates，改传 user 重试）；4xx 错误
-   ```
-   注意：内联中文 JSON 在部分 shell（Git Bash）会编码损坏，务必用 `--data-binary @文件` 或
-   平台原生 JSON 体。
-
-威胁模型说明：方案 1/2 中密钥位于模型可执行命令的环境里——模型不会主动看到它，但**理论上**
-能执行 `env` 类命令读到；需要绝对隔离（密钥物理上不可达）就用方案 3 网关，或把发送环节放到
-Dify 插件（凭据平台加密存储，Agent 只见工具输出）。
-
-## 凭据（环境变量，一次配置）
-
-凭据**只进环境变量/`.env`（已被 .gitignore 排除），绝不写进代码、文档或提交仓库**。
-
-```
-DINGTALK_APP_KEY     企业内部应用 AppKey
-DINGTALK_APP_SECRET  AppSecret
-DINGTALK_AGENT_ID    工作通知必填（应用详情页）
-DINGTALK_ROBOT_CODE  仅 --robot 模式：应用所配机器人的 AppKey
-```
-
-应用侧前置（管理员一次性）：开通「搜索企业通讯录 qyapi_addresslist_search」；工作通知还需
-「通讯录部门成员读权限」用于消歧时补姓名（可选）；发布可用范围需覆盖接收人。
-
-## 命令
+直接运行脚本即可——**不需要先 export 变量，也不要读取或回显任何凭据文件**：
 
 ```bash
 # 最常用：姓名发工作通知
@@ -71,7 +29,40 @@ python scripts/send_by_name.py --name 张三 --content "hi" --robot
 - 退出码：`0` 成功；`1` 错误（信息在首行）；`2` **多候选**——脚本已列出
   `userid｜姓名｜职位`，确认后用 `--user <userid>` 重试。
 - 成功末行输出 `USERIDS=...`（纯逗号分隔 userid），供上游系统直接引用。
-- 不输出/不落盘 token 与 AppSecret。
+- `--check` 输出 `送达结果：{"progress": {...}, "send_result": {...}}`：`read/unread_user_id_list`
+  是已送达（已读/未读），`failed/invalid/forbidden` 是未送达；`progress_in_percent` 会滞后几秒。
+
+## 凭据（脚本自动加载）
+
+按键逐个查找，先到先得：进程环境变量 → `~/.dingtalk/env` → 技能目录的 `.env`（与本文件同级；
+平铺安装时与脚本同目录）。文件为 `KEY=VALUE` 行，可带 `export`、引号、注释。
+
+```
+DINGTALK_APP_KEY     企业内部应用 AppKey
+DINGTALK_APP_SECRET  AppSecret
+DINGTALK_AGENT_ID    工作通知必填（应用详情页）
+DINGTALK_ROBOT_CODE  仅 --robot 模式：应用所配机器人的 AppKey
+```
+
+应用侧前置（管理员一次性）：开通「搜索企业通讯录 qyapi_addresslist_search」；工作通知还需
+「通讯录部门成员读权限」用于消歧时补姓名（可选）；发布可用范围需覆盖接收人。
+
+**铁律：禁止让用户把 AppKey/AppSecret 粘贴到对话里，也不要 cat/echo 凭据文件。** 脚本报错时
+按下表处理，配置类错误重试无效：
+
+| 脚本输出 | 含义 | 处理 |
+|---|---|---|
+| `凭据未加载` | 三处都没找到密钥 | 请管理员把密钥写入上面任一文件。智能体平台的沙箱每次全新，`~/.dingtalk/env` 不保留，用技能目录的 `.env` |
+| `凭据已加载但被钉钉拒绝` | AppKey/AppSecret 不对 | 请管理员核对，不要自行改写 |
+| `无法连接钉钉 API（网络层失败）` | 出网被拦或不可达，与凭据无关 | 沙箱/主机需放行 `api.dingtalk.com`、`oapi.dingtalk.com`；经代理出网时确认运行脚本的进程环境带 `HTTPS_PROXY` |
+| `HTTP 403` / `Forbidden` | 应用缺对应权限点 | 开通信里点名的权限 |
+
+### 关于隔离
+
+同机、同沙箱内，脚本能读到的密钥模型也能读到——自动加载只是让模型"不必读"，不是"读不到"。
+随技能包分发的 `.env` 对所有能读技能文件的模型和人**明文可见**。要让密钥对模型不可达，必须把它
+放到沙箱之外：由运维在沙箱外运行 `scripts/serve.py`（只暴露 `POST /send` 的凭据网关），或改用
+平台凭据存储/环境注入。**不要在智能体自己的沙箱里启动网关**——同沙箱内没有隔离作用。
 
 ## 边界与坑（来自 2 万部门集团实测）
 
@@ -79,6 +70,7 @@ python scripts/send_by_name.py --name 张三 --content "hi" --robot
 - 搜索范围=应用**通讯录权限范围**：范围外的人搜不到、也**发不到**（发送同样校验）。
 - 工作通知 100 人/次、机器人 20 人/次；**同人同内容一天只送达一条**；超限时接口返回
   "成功"但对方收不到——`--check` 或 getsendresult 才见真相。
+- 送达结果只保留一段时间，隔久了再查会返回 `errcode 40035`。
 - 1 万+ 部门的组织**不要**尝试部门遍历类方案，本链路（服务端搜索）正是为此而生。
 
 ## 接入其他平台

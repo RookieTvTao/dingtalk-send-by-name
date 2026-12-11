@@ -11,7 +11,7 @@ send-by-name 能力开放给不受信任的智能体运行环境。
        -d '{"name":"张三","content":"你好"}'
   # 健康检查：curl -s http://127.0.0.1:8931/health
 
-凭据来源（优先级）：进程环境变量 > ~/.dingtalk/env（KEY=VALUE 行）。
+凭据来源（优先级）：进程环境变量 > ~/.dingtalk/env > 技能目录的 .env。
 响应：200 成功；409 多候选（body 含 candidates，用 "user" 字段重试）；4xx/5xx 失败。
 """
 import argparse
@@ -84,11 +84,7 @@ class Handler(BaseHTTPRequestHandler):
                                             bool(req.get("markdown")), req.get("title"))
             resp = {"ok": True, "userids": userids, "task_id": task_id}
             if req.get("check"):
-                import time
-                time.sleep(3)
-                url = core.OAPI + "/topapi/message/corpconversation/getsendresult?" + \
-                    core.urllib.parse.urlencode({"access_token": token})
-                resp["send_result"] = core._post(url, {"agent_id": int(agent), "task_id": int(task_id)}).get("result")
+                resp["delivery"] = core.fetch_send_result(token, agent, task_id)
             return self._reply(200, resp)
         except core.urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", "ignore")[:200]
@@ -98,11 +94,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    core._load_creds_file()
-    missing = [k for k in ("DINGTALK_APP_KEY", "DINGTALK_APP_SECRET") if not os.environ.get(k)]
-    if missing:
-        print("缺少环境变量：%s（进程环境或 ~/.dingtalk/env）" % ",".join(missing))
-        sys.exit(1)
+    core._require(("DINGTALK_APP_KEY", "DINGTALK_APP_SECRET"), core._load_creds_file())
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8931)
     args = ap.parse_args()
